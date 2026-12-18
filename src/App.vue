@@ -1,216 +1,307 @@
 <template>
-  <div id="app">
-    <div class="export-instructions">
-      <p>
-        Export your set from
-        <a href="https://sixtyupgrades.com/">sixtyupgrades.com</a> and
-        paste it into the textarea below.
+  <main class="page">
+    <header class="header">
+      <h1>Sixty Upgrades → Atlas</h1>
+      <p class="subtitle">
+        Turn a <a href="https://sixtyupgrades.com/" target="_blank" rel="noopener">sixtyupgrades.com</a>
+        set export into an item list for the Atlas addon.
       </p>
+    </header>
+
+    <div class="panels">
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">1</span>Paste your export</h2>
+          <button class="btn btn-ghost" :disabled="!input.trim()" @click="formatInput">
+            Format
+          </button>
+        </div>
+        <div class="editor-frame" :class="{ invalid: !!error }">
+          <CodeEditor
+            ref="inputEditor"
+            v-model="input"
+            language="json"
+            placeholder="Paste your Sixty Upgrades JSON export here"
+          />
+        </div>
+        <div class="panel-foot">
+          <p v-if="error" class="status status-error">{{ error }}</p>
+          <p v-else-if="itemCount !== null" class="status status-ok">
+            {{ itemCount }} item{{ itemCount === 1 ? "" : "s" }} converted
+          </p>
+          <p v-else class="status">Converts and formats as you paste.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">2</span>Copy the Atlas list</h2>
+          <button
+            class="btn btn-primary"
+            :class="{ copied: hasCopied }"
+            :disabled="!output"
+            @click="copyToClipboard"
+          >
+            {{ hasCopied ? "Copied!" : "Copy" }}
+          </button>
+        </div>
+        <div class="editor-frame">
+          <CodeEditor
+            :model-value="output"
+            read-only
+            word-wrap
+            placeholder="The Atlas item list appears here"
+          />
+        </div>
+        <div class="panel-foot">
+          <p class="status">
+            In Atlas, choose <strong>Import Item List</strong> and paste it in.
+          </p>
+        </div>
+      </section>
     </div>
-    <textarea
-      ref="sixtyUpgrades"
-      placeholder="Paste 60 Upgrades Export Here"
-      id="sixty-upgrades-export"
-    ></textarea>
-    <button @click="performConversion">Convert</button>
-    <textarea
-      ref="atlasImport"
-      id="atlas-import"
-    ></textarea>
-    <button
-      @click="copyToClipboard"
-      :class="{ has_copied: hasCopied }"
-    >
-      <span v-if="hasCopied">Copied!</span>
-      <span v-else>Copy to Clipboard</span>
-    </button>
-    <div id="atlas-import-instructions">
-      <p>
-        Copy the above text and paste it via the "Import Item List"
-        option in the Atlas addon.
-      </p>
-    </div>
-  </div>
+  </main>
 </template>
 
 <script>
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
+import CodeEditor from "./components/CodeEditor.vue";
+
+const convert = (text) => {
+  if (!text.trim()) {
+    return { output: "", error: "", count: null };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return { output: "", error: "This isn't valid JSON yet.", count: null };
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) {
+    return {
+      output: "",
+      error: 'No "items" list found. Is this a Sixty Upgrades export?',
+      count: null,
+    };
+  }
+  const ids = parsed.items
+    .map((item) => item && item.id)
+    .filter((id) => id !== undefined && id !== null);
+  return {
+    output: ids.map((id) => `i:${id}`).join(","),
+    error: "",
+    count: ids.length,
+  };
+};
+
 export default {
   name: "App",
-  setup () {
+  components: { CodeEditor },
+  setup() {
+    const input = ref("");
+    const inputEditor = ref(null);
     const hasCopied = ref(false);
-    const sixtyUpgrades = ref("");
-    const atlasImport = ref("");
 
-    const performConversion = () => {
-      //confirm that the user has pasted something and that it is a json object
-      if (sixtyUpgrades.value.value.length > 0) {
-        try {
-          hasCopied.value = false;
-          const parsedsixtyUpgrades = JSON.parse(
-            sixtyUpgrades.value.value
-          );
-          atlasImport.value.value =
-            convertsixtyUpgradesToAtlas(parsedsixtyUpgrades);
-        } catch (e) {
-          console.error("Invalid JSON");
-        }
-      }
-    };
+    const result = computed(() => convert(input.value));
+    const output = computed(() => result.value.output);
+    const error = computed(() => result.value.error);
+    const itemCount = computed(() => result.value.count);
 
-    const convertsixtyUpgradesToAtlas = (parsedsixtyUpgrades) => {
-      console.log(parsedsixtyUpgrades);
-      //confirm that parsedsixtyUpgrades is an object and contains "items"
-      if (
-        typeof parsedsixtyUpgrades === "object" &&
-        Object.prototype.hasOwnProperty.call(
-          parsedsixtyUpgrades,
-          "items"
-        )
-      ) {
-        //go through each item and generate a comma delimited string using the item id
-        const atlasImportString = parsedsixtyUpgrades.items
-          .map((item) => `i:${item.id}`)
-          .join(",");
-        return atlasImportString;
-      }
-    };
+    watch(output, () => {
+      hasCopied.value = false;
+    });
 
-    const copyToClipboard = () => {
-      // atlasImport.value.select();
-      // atlasImport.value.setSelectionRange(0, 99999);
-      navigator.clipboard.writeText(atlasImport.value.value);
+    const formatInput = () => inputEditor.value?.format();
+
+    const copyToClipboard = async () => {
+      if (!output.value) return;
+      await navigator.clipboard.writeText(output.value);
       hasCopied.value = true;
     };
+
     return {
-      sixtyUpgrades,
-      atlasImport,
-      performConversion,
-      copyToClipboard,
+      input,
+      inputEditor,
+      output,
+      error,
+      itemCount,
       hasCopied,
+      formatInput,
+      copyToClipboard,
     };
   },
 };
 </script>
 
 <style>
-body {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  padding: 0;
-  margin: 0;
-  min-height: 100vh;
-}
-
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-#app {
-  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: #e8e8e8;
-  padding: 20px;
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
-.export-instructions,
-#atlas-import-instructions {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  padding: 20px 30px;
-  margin: 30px 0;
-  backdrop-filter: blur(10px);
-}
-
-.export-instructions {
-  margin-top: 40px;
-}
-
-p {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 16px;
-  line-height: 1.6;
+html,
+body {
   margin: 0;
+  min-height: 100vh;
+  background: #15171c;
+  color: #e6e8eb;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 a {
-  color: #4a9eff;
+  color: #6aa9ff;
   text-decoration: none;
-  font-weight: 600;
-  transition: color 0.3s ease;
 }
 
 a:hover {
-  color: #6bb3ff;
   text-decoration: underline;
 }
 
-#sixty-upgrades-export,
-#atlas-import {
-  width: 100%;
-  height: 250px;
-  background: rgba(20, 20, 30, 0.8);
-  color: #fff;
-  border: 2px solid rgba(74, 158, 255, 0.3);
-  border-radius: 12px;
-  padding: 16px;
-  font-family: "Consolas", "Monaco", monospace;
-  font-size: 14px;
-  resize: vertical;
-  transition: all 0.3s ease;
-  margin: 20px 0;
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 40px 24px;
 }
 
-#sixty-upgrades-export:focus,
-#atlas-import:focus {
-  outline: none;
-  border-color: #4a9eff;
-  box-shadow: 0 0 0 3px rgba(74, 158, 255, 0.1);
-  background: rgba(20, 20, 30, 0.95);
+.header h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 600;
 }
 
-#sixty-upgrades-export::placeholder {
-  color: rgba(255, 255, 255, 0.4);
+.subtitle {
+  margin: 0 0 28px;
+  color: #9aa1ab;
+  font-size: 15px;
 }
 
-button {
-  margin: 15px 10px;
-  background: linear-gradient(135deg, #4a9eff 0%, #357abd 100%);
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  width: 180px;
-  height: 45px;
+.panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+@media (max-width: 860px) {
+  .panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  min-height: 34px;
+}
+
+.panel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+.step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #2a2f38;
+  color: #b8c0cc;
+  font-size: 12px;
+}
+
+.editor-frame {
+  height: 420px;
+  border: 1px solid #2c313a;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1e1e1e;
+  transition: border-color 0.15s ease;
+}
+
+.editor-frame:focus-within {
+  border-color: #4a8fe7;
+}
+
+.editor-frame.invalid {
+  border-color: #c2524f;
+}
+
+.panel-foot {
+  min-height: 24px;
+  margin-top: 8px;
+}
+
+.status {
+  margin: 0;
+  font-size: 13px;
+  color: #8b929c;
+}
+
+.status strong {
+  color: #c9ced6;
+  font-weight: 600;
+}
+
+.status-error {
+  color: #f0817d;
+}
+
+.status-ok {
+  color: #5fcf94;
+}
+
+.btn {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(74, 158, 255, 0.3);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(74, 158, 255, 0.4);
-  background: linear-gradient(135deg, #5aaeff 0%, #4589cd 100%);
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
-button:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 10px rgba(74, 158, 255, 0.3);
+.btn-primary {
+  background: #3b7ddd;
+  color: #fff;
+  min-width: 84px;
 }
 
-button.has_copied {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
+.btn-primary:not(:disabled):hover {
+  background: #4a8fe7;
 }
 
-button.has_copied:hover {
-  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+.btn-primary.copied {
+  background: #2f9e64;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: #b8c0cc;
+  border-color: #353b45;
+}
+
+.btn-ghost:not(:disabled):hover {
+  background: #232830;
 }
 </style>
